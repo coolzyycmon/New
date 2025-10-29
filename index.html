@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Signal 13 // DO NOT REPLY</title>
+<style>
+  body {
+    background: #000;
+    color: #0f0;
+    font-family: 'Courier New', monospace;
+    margin: 0;
+    padding: 20px;
+    overflow: hidden;
+    image-rendering: pixelated;
+  }
+  #terminal {
+    width: 100%;
+    height: 100vh;
+    padding: 15px;
+    box-sizing: border-box;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    font-size: 16px;
+  }
+  .glitch {
+    animation: glitch 0.3s infinite;
+    color: #f00;
+  }
+  .flicker {
+    animation: flicker 0.1s infinite;
+  }
+  input {
+    background: #000;
+    color: #0f0;
+    border: none;
+    font-family: inherit;
+    font-size: inherit;
+    outline: none;
+    width: 100%;
+  }
+  @keyframes glitch {
+    0% { text-shadow: 0 0 5px #0f0; }
+    50% { text-shadow: 2px 2px 10px #f00, -2px -2px 10px #0ff; }
+    100% { text-shadow: -1px 1px 8px #ff0; }
+  }
+  @keyframes flicker {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+  canvas { position: absolute; top: 0; left: 0; pointer-events: none; opacity: 0.2; }
+</style>
+</head>
+<body>
+
+<div id="terminal"></div>
+<canvas id="static"></canvas>
+
+<script>
+const term = document.getElementById('terminal');
+const canvas = document.getElementById('static');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let player = { x: 0, y: 0 };
+let entity = { x: Math.random()*800 - 400, y: Math.random()*800 - 400 };
+let logs = [];
+let input = '';
+let commandHistory = [];
+let historyIndex = -1;
+let entityMode = 'dormant';
+let passwordTries = 0;
+let unlocked = false;
+let gameOver = false;
+let staticIntensity = 0;
+
+// Audio context for static
+let audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+let staticNode;
+
+function playStatic() {
+  if (staticNode) staticNode.stop();
+  staticNode = audioCtx.createScriptProcessor(1024, 1, 1);
+  staticNode.onaudioprocess = e => {
+    const output = e.outputBuffer.getChannelData(0);
+    for (let i = 0; i < output.length; i++) {
+      output[i] = Math.random() * 0.3 * staticIntensity;
+    }
+  };
+  staticNode.connect(audioCtx.destination);
+}
+
+// Draw TV static
+function drawStatic() {
+  const img = ctx.createImageData(canvas.width, canvas.height);
+  const data = img.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const gray = Math.random() < staticIntensity ? 255 : 0;
+    data[i] = gray;
+    data[i+1] = gray;
+    data[i+2] = gray;
+    data[i+3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  if (staticIntensity > 0) requestAnimationFrame(drawStatic);
+}
+
+// Print with typing effect
+function type(text, callback, glitch = false) {
+  let i = 0;
+  const interval = setInterval(() => {
+    if (i < text.length) {
+      const span = document.createElement('span');
+      span.textContent = text[i];
+      if (glitch && Math.random() < 0.2) span.className = 'glitch';
+      if (Math.random() < 0.05) span.className = 'flicker';
+      term.appendChild(span);
+      i++;
+    } else {
+      clearInterval(interval);
+      if (callback) callback();
+    }
+  }, 30 + Math.random()*40);
+}
+
+// Log message
+function log(msg, glitch = false) {
+  logs.push(msg);
+  if (logs.length > 20) logs.shift();
+  type(msg + '\n', null, glitch);
+}
+
+// Distance
+function dist(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+// Entity AI
+function updateEntity() {
+  if (gameOver) return;
+  const d = dist(player, entity);
+  
+  if (d < 50) {
+    entityMode = 'sprinting';
+    staticIntensity = 0.9;
+  } else if (d < 100) {
+    entityMode = 'hunting';
+    staticIntensity = 0.6;
+  } else if (d < 200) {
+    entityMode = 'aware';
+    staticIntensity = 0.3;
+  } else {
+    entityMode = 'dormant';
+    staticIntensity = 0.1;
+  }
+
+  // Move toward player
+  if (entityMode !== 'dormant') {
+    const speed = entityMode === 'sprinting' ? 8 : entityMode === 'hunting' ? 4 : 1.5;
+    const angle = Math.atan2(player.y - entity.y, player.x - entity.x);
+    entity.x += Math.cos(angle) * speed;
+    entity.y += Math.sin(angle) * speed;
+  }
+
+  // Random glitch messages
+  if (Math.random() < 0.05 && entityMode !== 'dormant') {
+    const msgs = [
+      "signal bleed detected...",
+      "it hears your keystrokes",
+      "coordinates locked",
+      "DO NOT REPLY",
+      "static in your walls",
+      "it's behind the screen"
+    ];
+    log(msgs[Math.floor(Math.random()*msgs.length)], true);
+  }
+
+  // Game over
+  if (d < 15) {
+    gameOver = true;
+    staticIntensity = 1;
+    playStatic();
+    setTimeout(() => {
+      term.innerHTML = '';
+      type("IT FOUND YOU.\n\n", () => {
+        const img = new Image();
+        img.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
+        img.style = 'position:fixed;top:0;left:0;width:100%;height:100%;object-fit:cover;filter:brightness(0.1);';
+        document.body.appendChild(img);
+        setTimeout(() => {
+          log("REBOOTING IN 3...", true);
+          setTimeout(() => location.reload(), 3000);
+        }, 1000);
+      }, true);
+    }, 500);
+  }
+}
+
+// Command processor
+function processCommand(cmd) {
+  cmd = cmd.trim().toLowerCase();
+  commandHistory.push(cmd);
+  historyIndex = commandHistory.length;
+
+  if (cmd === 'help') {
+    log("available: scan, move <n/s/e/w>, coords, passwd <word>, clear, exit");
+  }
+  else if (cmd === 'scan') {
+    const d = Math.floor(dist(player, entity));
+    log(`signal strength: ${d < 50 ? 'CRITICAL' : d < 100 ? 'HIGH' : d < 200 ? 'MEDIUM' : 'LOW'}`);
+    log(`approx distance: ${d}m`);
+  }
+  else if (cmd.startsWith('move ')) {
+    const dir = cmd.split(' ')[1];
+    const moveMap = { n: [0,-50], s: [0,50], e: [50,0], w: [-50,0] };
+    if (moveMap[dir]) {
+      player.x += moveMap[dir][0];
+      player.y += moveMap[dir][1];
+      log(`moved ${dir.toUpperCase()} (x: ${player.x}, y: ${player.y})`);
+      updateEntity();
+    } else log("direction: n, s, e, w");
+  }
+  else if (cmd === 'coords') {
+    log(`your coords: (${player.x}, ${player.y})`);
+    log(`entity echo: (${Math.floor(entity.x)}, ${Math.floor(entity.y)})`);
+  }
+  else if (cmd.startsWith('passwd ')) {
+    const pass = cmd.split(' ')[1];
+    if (pass === 'shadowsneverdie' && !unlocked) {
+      unlocked = true;
+      log("*** ACCESS GRANTED ***");
+      log("final log unlocked. type 'final' to read.");
+    } else {
+      passwordTries++;
+      log("ACCESS DENIED");
+      if (passwordTries > 2) {
+        log("TOO MANY ATTEMPTS. IT KNOWS YOU'RE TRYING.");
+        entityMode = 'aware';
+      }
+    }
+  }
+  else if (cmd === 'final' && unlocked) {
+    log("\n--- FINAL TRANSCRIPT ---\n");
+    log("Subject 13 was never contained.\n");
+    log("It learned to follow the signal.\n");
+    log("Every coordinate you send...\n");
+    log("...is a breadcrumb.\n");
+    log("You are not hunting it.\n");
+    log("IT IS HUNTING YOU.\n");
+    log("CLOSE THIS TAB NOW.\n");
+    log("OR KEEP WATCHING THE STATIC.\n");
+  }
+  else if (cmd === 'clear') {
+    term.innerHTML = '';
+    logs = [];
+  }
+  else if (cmd === 'exit') {
+    log("You cannot leave. The signal is eternal.");
+  }
+  else {
+    log("unknown command. type 'help'");
+  }
+}
+
+// Input handler
+function setupInput() {
+  const inputLine = document.createElement('div');
+  const prompt = document.createElement('span');
+  prompt.textContent = '> ';
+  const inputElem = document.createElement('input');
+  inputElem.type = 'text';
+  inputElem.autocorrect = 'off';
+  inputElem.autocapitalize = 'none';
+  inputElem.spellcheck = false;
+
+  inputElem.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      const cmd = inputElem.value;
+      log(prompt.textContent + cmd);
+      processCommand(cmd);
+      inputElem.value = '';
+    }
+    else if (e.key === 'ArrowUp') {
+      if (historyIndex > 0) {
+        historyIndex--;
+        inputElem.value = commandHistory[historyIndex];
+      }
+      e.preventDefault();
+    }
+    else if (e.key === 'ArrowDown') {
+      if (historyIndex < commandHistory.length - 1) {
+        historyIndex++;
+        inputElem.value = commandHistory[historyIndex];
+      } else {
+        historyIndex = commandHistory.length;
+        inputElem.value = '';
+      }
+      e.preventDefault();
+    }
+  });
+
+  inputLine.appendChild(prompt);
+  inputLine.appendChild(inputElem);
+  term.appendChild(inputLine);
+  inputElem.focus();
+
+  // Keep focus
+  document.addEventListener('click', () => inputElem.focus());
+}
+
+// Start game
+function init() {
+  log("SIGNAL 13 // CLASSIFIED ACCESS POINT");
+  log("type 'help' for commands\n");
+  setupInput();
+  playStatic();
+  setInterval(updateEntity, 2000);
+  setInterval(() => {
+    staticIntensity = Math.max(0.1, staticIntensity * 0.98);
+    if (staticIntensity > 0.05) drawStatic();
+  }, 100);
+}
+
+window.onload = init;
+window.onresize = () => {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+};
+</script>
+
+</body>
+</html>
